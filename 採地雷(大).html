@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>踩地雷 - 寬螢幕版</title>
+<style>
+/* 移除原本的 h1 樣式，改用 class 控制 */
+.game-title {
+    font-size: 24px;
+    font-weight: bold;
+    margin-right: 15px;
+    white-space: nowrap;
+}
+
+.game-board{display:flex;flex-direction:column;align-items:center}
+/* 讓 grid-container 在內容過寬時可以捲動，避免跑版 */
+.grid-container{
+    display:grid;
+    grid-template-columns:repeat(10,20px);
+    color:black;
+    font-family: Arial;
+    margin-top: 5px;
+}
+
+.cell{width:20px;height:20px;border:1px solid#ccc;background-color:#eee;cursor:pointer;user-select:none;display:flex;justify-content:center;align-items:center}
+.revealed{background-color:#ddd}
+.marked{background-image:url(pic/RM.png);background-size:cover}
+.header{display:flex;align-items:center;margin-bottom:10px}
+#timer{margin-bottom:3px;font-size:18px}
+#restartButton{margin-left:20px}
+#gameInfo{margin-left:20px;font-size:14px}
+body {
+    background-color: black; 
+    color: white;
+    margin: 20px;
+}
+</style>
+</head>
+<body>
+<div class="game-board">
+    <div class="header">
+        <span class="game-title">踩地雷</span>
+        
+        <select id="difficulty">
+            <option value="easy">10x10 (10雷)</option>
+            <option value="medium">15x15 (40雷)</option>
+            <option value="hard">20x20 (99雷)</option>
+            <option value="expert">30x30 (180雷)</option>
+            <option value="master">40x40 (320雷)</option>
+            <option value="wide">40x60 (480雷)</option>
+        </select>
+        <button id="restartButton" onclick="restartGame()">重新開始</button>
+        <span id="timer">  時間:<span id="timerValue"></span>秒</span><br>
+    </div>
+    <div class="grid-container"></div>
+</div>
+<script>
+let rows = 10;
+let cols = 10;
+let totalCells = rows * cols;
+let totalMines = 10;
+const minePositions = [];
+let timerInterval;
+let secondsElapsed = 0;
+let gameStarted = false;
+let gameEnded = false;
+
+// 定義不同難度的參數
+const difficulties = {
+    easy: { rows: 10, cols: 10, mines: 10 },
+    medium: { rows: 15, cols: 15, mines: 40 },
+    hard: { rows: 20, cols: 20, mines: 99 },
+    expert: { rows: 30, cols: 30, mines: 180 },
+    master: { rows: 40, cols: 40, mines: 320 },
+    // 修改處：新增 wide (40x60)
+    wide: { rows: 40, cols: 60, mines: 480 } 
+};
+
+function updateFlagCount(){
+    const markedCells=document.querySelectorAll('.marked');
+    const flagCount=markedCells.length;
+    const mineCountElement=document.getElementById('mineCount');
+    if (mineCountElement) {
+        mineCountElement.innerText=`地雷數量:${flagCount}/${totalMines}`;
+    }
+}
+
+function generateMinePositions(){
+    while(minePositions.length < totalMines){
+        const position=Math.floor(Math.random()*totalCells);
+        if(!minePositions.includes(position)){
+            minePositions.push(position);
+        }
+    }
+}
+
+function isMine(cell){
+    const cellIndex=Array.from(cell.parentNode.children).indexOf(cell);
+    return minePositions.includes(cellIndex);
+}
+
+function getMineCount(cell){
+    const cellIndex=Array.from(cell.parentNode.children).indexOf(cell);
+    const adjacentCellIndexes=getAdjacentCellIndexes(cellIndex);
+    let mineCount=0;
+    for(const index of adjacentCellIndexes){
+        if(minePositions.includes(index)){
+            mineCount++;
+        }
+    }
+    return mineCount;
+}
+
+function getAdjacentCellIndexes(cellIndex){
+    const indexes=[];
+    const row=Math.floor(cellIndex/cols);
+    const col=cellIndex%cols;
+    for(let i=Math.max(0,row-1); i<=Math.min(row+1,rows-1); i++){
+        for(let j=Math.max(0,col-1); j<=Math.min(col+1,cols-1); j++){
+            if(!(i===row && j===col)){
+                indexes.push(i*cols+j);
+            }
+        }
+    }
+    return indexes;
+}
+
+function revealCell(cell){
+    if(!gameStarted){
+        startTimer();
+        gameStarted=true;
+    }
+    if(cell.classList.contains('revealed') || gameEnded || cell.classList.contains('marked')){
+        return;
+    }
+    cell.classList.add('revealed');
+    if(isMine(cell)){
+        gameOver();
+    } else {
+        const mineCount=getMineCount(cell);
+        if(mineCount>0){
+            cell.innerText=mineCount;
+            // 數字顏色設定
+            if(mineCount === 1) cell.style.color = "blue";
+            else if(mineCount === 2) cell.style.color = "green";
+            else if(mineCount === 3) cell.style.color = "red";
+            else if(mineCount === 4) cell.style.color = "darkblue";
+            else cell.style.color = "brown";
+        } else {
+            const adjacentCellIndexes=getAdjacentCellIndexes(Array.from(cell.parentNode.children).indexOf(cell));
+            for(const index of adjacentCellIndexes){
+                const adjacentCell=cell.parentNode.children[index];
+                if(!adjacentCell.classList.contains('revealed') && !adjacentCell.classList.contains('marked')){
+                    revealCell(adjacentCell);
+                }
+            }
+        }
+        if(checkGameWon()){
+            gameWon();
+        }
+    }
+}
+
+function checkGameWon(){
+    const revealedCells=document.querySelectorAll('.revealed');
+    const totalRevealedCells=revealedCells.length;
+    const totalSafeCells=totalCells-totalMines;
+
+    const allSafeCellsRevealed = totalRevealedCells === totalSafeCells;
+
+    let allMinesMarked = false;
+    const markedCells = document.querySelectorAll('.marked');
+    if (markedCells.length === totalMines) {
+        let correctFlags = 0;
+        markedCells.forEach(cell => {
+            if (isMine(cell)) {
+                correctFlags++;
+            }
+        });
+        if (correctFlags === totalMines) {
+            allMinesMarked = true;
+        }
+    }
+
+    return allSafeCellsRevealed || allMinesMarked;
+}
+
+function markCell(e, cell){
+    if(cell.classList.contains('revealed') || gameEnded){
+        return;
+    }
+    e.preventDefault();
+    if(cell.classList.contains('marked')){
+        cell.classList.remove('marked');
+        cell.style.backgroundImage = ''; 
+    } else {
+        cell.classList.add('marked');
+    }
+    updateFlagCount();
+
+    if (checkGameWon()) {
+        gameWon();
+    }
+}
+
+function gameOver(){
+    clearInterval(timerInterval);
+    const cells=document.querySelectorAll('.cell');
+    cells.forEach((cell)=>{
+        const cellIndex=Array.from(cell.parentNode.children).indexOf(cell);
+        if(minePositions.includes(cellIndex)){
+            cell.style.backgroundImage="url('pic/Boom.png')";
+            cell.style.backgroundSize='cover';
+            // 修改處：移除了任何設置 backgroundColor 為 red 的程式碼
+            // 保持背景透明或原本的灰色
+            cell.style.backgroundColor = ''; 
+        }
+    });
+    gameEnded=true;
+    alert('遊戲結束!');
+}
+
+function gameWon(){
+    clearInterval(timerInterval);
+    gameEnded=true;
+
+    const cells = document.querySelectorAll('.cell');
+    cells.forEach(cell => {
+        if (!cell.classList.contains('revealed') && !isMine(cell)) {
+            cell.classList.add('revealed');
+            const mineCount = getMineCount(cell);
+            if (mineCount > 0) {
+                cell.innerText = mineCount;
+            }
+        }
+    });
+
+    cells.forEach(cell => {
+        if (isMine(cell) && !cell.classList.contains('marked')) {
+            cell.classList.add('marked');
+        }
+    });
+
+    setTimeout(() => {
+        alert('恭喜！過關了！');
+    }, 100);
+}
+
+function restartGame(){
+    clearInterval(timerInterval);
+    secondsElapsed=0;
+    document.getElementById('timerValue').innerText=secondsElapsed;
+    gameStarted=false;
+    gameEnded=false;
+    minePositions.length=0;
+
+    const difficultySelect = document.getElementById('difficulty');
+    const selectedDifficulty = difficultySelect.value;
+    rows = difficulties[selectedDifficulty].rows;
+    cols = difficulties[selectedDifficulty].cols;
+    totalCells = rows * cols;
+    totalMines = difficulties[selectedDifficulty].mines;
+
+    generateMinePositions();
+
+    const gridContainer = document.querySelector('.grid-container');
+    gridContainer.innerHTML = '';
+    gridContainer.style.gridTemplateColumns = `repeat(${cols}, 20px)`;
+
+    for(let i=0; i<totalCells; i++){
+        const cell = document.createElement('div');
+        cell.classList.add('cell');
+        cell.addEventListener('mousedown', handleCellClick);
+        cell.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+        gridContainer.appendChild(cell);
+    }
+
+    let mineCountElement = document.getElementById('mineCount');
+    if (!mineCountElement) {
+        mineCountElement = document.createElement('span');
+        mineCountElement.id = 'mineCount';
+        const header = document.querySelector('.header');
+        header.appendChild(mineCountElement);
+    }
+    updateFlagCount();
+}
+
+function startTimer(){
+    secondsElapsed=1;
+    document.getElementById('timerValue').innerText=secondsElapsed;
+    timerInterval=setInterval(()=>{
+        secondsElapsed++;
+        document.getElementById('timerValue').innerText=secondsElapsed;
+    },1000);
+}
+
+function handleCellClick(event) {
+    if (gameEnded) return;
+
+    if (event.button === 0 && event.ctrlKey) {
+        markCell(event, this);
+        return;
+    }
+
+    if (event.buttons === 3) { 
+        handleChord(this);
+    } else if (event.button === 0) { 
+        revealCell(this);
+    } else if (event.button === 2) { 
+        markCell(event, this);
+    }
+}
+
+function handleChord(cell) {
+    if (!cell.classList.contains('revealed') || gameEnded) {
+        return;
+    }
+    const cellIndex = Array.from(cell.parentNode.children).indexOf(cell);
+    const adjacentCellIndexes = getAdjacentCellIndexes(cellIndex);
+    let markedCount = 0;
+    for (const index of adjacentCellIndexes) {
+        const adjacentCell = cell.parentNode.children[index];
+        if (adjacentCell.classList.contains('marked')) {
+            markedCount++;
+        }
+    }
+    const mineCount = getMineCount(cell);
+    if (markedCount === mineCount) {
+        for (const index of adjacentCellIndexes) {
+            const adjacentCell = cell.parentNode.children[index];
+            if (!adjacentCell.classList.contains('marked') && !adjacentCell.classList.contains('revealed')) {
+                revealCell(adjacentCell);
+            }
+        }
+    }
+}
+
+restartGame();
+</script>
+</body>
+</html>
